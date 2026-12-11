@@ -1,3 +1,4 @@
+import {fitHead} from './prediction-head.mjs';
 import {run as attend, softmax} from './attention.mjs';
 import {run as tokenize} from './tokenizer.mjs';
 import {multiply} from './matrix.mjs';
@@ -15,17 +16,6 @@ export function run(text, position, rounds) {
     const delta = multiply(hidden, [[1,0,-1,0],[0,1,0,-1]]);
     return normalize(x.map((v,j) => v+delta[j]));
   });
-  const head = Array.from({length:4}, () => vocabulary.map(() => 0));
-  for (let epoch=0; epoch<rounds; epoch++) {
-    for (let i=0; i<ids.length-1; i++) {
-      const probs = softmax(multiply(features[i],head));
-      for (let j=0; j<head.length; j++) {
-        for (let k=0; k<vocabulary.length; k++) {
-          const error = Number(ids[i+1]===k)-probs[k];
-          head[j][k] += 0.04*features[i][j]*error;
-        }
-      }
-    }
-  }
+  const head = fitHead(features, ids, vocabulary, rounds);
   return {vocabulary, probabilities:softmax(multiply(features[position],head)), head};
 }

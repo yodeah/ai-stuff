@@ -1,3 +1,5 @@
+import {predict} from './chapters/mini-model.mjs';
+import {initPath,chapterResources} from './learning-path.mjs';
 import {trace} from './walkthrough.mjs';
 import {diagram} from './diagrams.mjs';
 import {run as decode} from './chapters/decoding.mjs';
@@ -64,20 +66,20 @@ function setup(){
    note.append(el('summary','Reasoning explanations and execution traces'),el('p','A language model can generate a step-by-step explanation, often called a chain of thought. Each sentence is generated text and can contain a persuasive arithmetic or logic error. In an application, ask for a checkable result such as an equation, a cited passage, or a test case.'),el('p','Try checking the one-pass weight update in the deep dive against the output matrix. The lab records values calculated by executable code. That gives you an independent way to verify the explanation.'));
    $('lesson').append(note);
  }
- const launch=el('button','Open workbench','run');launch.onclick=()=>{showTab('lab');$('lab').scrollIntoView({block:'start'});};$('lesson').append(launch);
+ const launch=el('button','Open workbench','run');launch.onclick=()=>{showTab('lab');$('lab').scrollIntoView({block:'start'});};$('lesson').append(launch,chapterResources(chapter));
  $('step').textContent=(chapter+1)+' OF '+lessons.length;$('next').textContent=chapter===lessons.length-1?'Back to tokenizer':'Next · '+lessons[chapter+1][0];
  [...$('nav').children].forEach((b,i)=>b.classList.toggle('active',i===chapter));
  const inputs=$('inputs');inputs.replaceChildren();
  function control(name,node,id){const label=el('label',name);label.htmlFor=id;node.id=id;inputs.append(label,node);}
  function slider(name,value,max,id,change){const s=el('input');s.type='range';s.min=0;s.max=max;s.value=value;control(name+' · '+value,s,id);s.oninput=()=>{change(+s.value);s.previousSibling.textContent=name+' · '+s.value;render();};}
  if(chapter===1){slider('Source A power',power,8,'power',v=>power=v);}
- else {
+ {
  const select=el('select');for(const [k,v] of Object.entries(books)){const o=el('option',v);o.value=k;select.append(o);}select.value=book;control('Story',select,'book');
  select.onchange=()=>{book=select.value;passage=excerpt();position=0;setup();};
  const area=el('textarea');area.value=passage;area.maxLength=800;control('Story excerpt · first 32 tokens used',area,'passage');area.oninput=()=>{passage=area.value;position=0;$('output').replaceChildren(el('p','Run the edited excerpt to update the result.'));};
  if(chapter===6)slider('Temperature in tenths',temperature*10,30,'temperature',v=>temperature=v/10);
  if(chapter===6)$('temperature').min=1;
- if(chapter===5)slider('Training passes',rounds,12,'rounds',v=>rounds=v);
+ if(chapter>=3 && chapter<=5)slider('Training passes',rounds,12,'rounds',v=>rounds=v);
  }
  render();showTab(tab);
 }
@@ -85,10 +87,22 @@ function grid(rows,cols,values){const scroll=el('div',undefined,'scroll');const 
  rows.forEach((name,i)=>{const tr=el('tr');tr.append(el('th',name));cols.forEach((_,j)=>{const v=values[i]?.[j];const cell=el('td',v===undefined?'—':Number.isInteger(v)?v:v.toFixed(2));cell.style.background=v===undefined?'transparent':'rgba(100,205,153,'+(0.09+0.46*Math.min(Math.abs(v),1))+')';tr.append(cell);});table.append(tr);});scroll.append(table);return scroll;}
 function bars(names,weights){const box=el('div');names.map((name,i)=>[name,weights[i]]).sort((a,b)=>b[1]-a[1]).slice(0,6).forEach(([name,w])=>{const row=el('div',undefined,'bar'),track=el('div',undefined,'track'),fill=el('div',undefined,'fill');fill.style.width=w*100+'%';track.append(fill);row.append(el('span',name),track,el('span',(w*100).toFixed(1)+'%'));box.append(row);});return box;}
 function render(){const out=$('output');out.replaceChildren();
- if(chapter===1){const r=matrix.run(power);out.append(grid(['A','B'],['Receiver 1','Receiver 2'],r.weights),el('p',power+' × 2 + 1 × 1 = '+r.output[0]+'　•　'+power+' × 1 + 1 × 3 = '+r.output[1]));return;}
+ if(chapter===1){const r=matrix.run(power);out.append(grid(['A','B'],['Receiver 1','Receiver 2'],r.weights),el('p',power+' × 2 + 1 × 1 = '+r.output[0]+'　•　'+power+' × 1 + 1 × 3 = '+r.output[1]));}
  const text=tok.words(passage).slice(0,32).join(' ');const {tokens,ids,vocabulary}=tok.run(text);if(!tokens.length){out.append(el('p','Enter a few words to run the lab.'));return;}
  position=Math.min(position,tokens.length-1);
- if([2,4,5,6].includes(chapter)){const sel=el('select');const lab=el('label','Inspect a position');lab.htmlFor='position';sel.id='position';tokens.forEach((w,i)=>{const o=el('option',i+' · '+w);o.value=i;sel.append(o);});sel.value=position;sel.onchange=()=>{position=+sel.value;render();$('position').focus();};out.append(lab,sel);}
+ {const sel=el('select');const lab=el('label','Inspect a position');lab.htmlFor='position';sel.id='position';tokens.forEach((w,i)=>{const o=el('option',i+' · '+w);o.value=i;sel.append(o);});sel.value=position;sel.onchange=()=>{position=+sel.value;render();$('position').focus();};out.append(lab,sel);}
+ const model=predict(chapter,text,position,rounds,temperature);
+ const mini=el('section',undefined,'mini-model');
+ const sample=el('button','Sample next token','chip'),answer=el('output');
+ function draw(){
+   let ticket=Math.random();
+   let index=model.probabilities.findIndex(p=>(ticket-=p)<0);
+   if(index<0)index=model.probabilities.findLastIndex(p=>p>0);
+   answer.textContent=tokens[position]+' → '+model.vocabulary[index];
+ }
+ sample.onclick=draw;draw();
+ mini.append(el('h3','Test the next-token model'),el('p',chapter===7?'Weights use only the training prefix. Compare predictions at test positions with the actual next token.':chapter>=3&&chapter<=5?'Fit an output matrix to the story, then sample from the predicted shares at the selected position.':'The selected token activates its transition row. A missing row uses the story’s training frequencies.'),sample,answer,bars(model.vocabulary,model.probabilities));
+ const weights=el('details');weights.append(el('summary',model.label),grid(model.rows,model.vocabulary,model.matrix));mini.append(weights);out.append(mini);
  if(chapter===0){out.append(el('p',tokens.length+' tokens · '+vocabulary.length+' vocabulary entries'));const group=el('div',undefined,'tokens');tokens.forEach((w,i)=>{const chip=el('span',w,'token');chip.style.borderColor='hsl('+((ids[i]*43+110)%360)+' 33% 52%)';chip.append(el('small','ID '+ids[i]));group.append(chip);});out.append(group);}
  if(chapter===2){const r=bigram.run(text,position);out.append(el('p','Next word after “'+tokens[position]+'”'),bars(vocabulary,r.probabilities),el('p','Transition counts · rows lead to columns'),grid(vocabulary,vocabulary,r.counts));}
  if(chapter===3)out.append(grid(tokens,['Word 1','Word 2','Position 1','Position 2'],embedding.run(text)));
@@ -103,9 +117,9 @@ function render(){const out=$('output');out.replaceChildren();
 
 }
 let sourceRequest=0;
-function files(){const list=$('filelist');list.replaceChildren();const paths=[...lessons[chapter][6].map(n=>'chapters/'+n+'.mjs'),book+'.txt'];for(const path of paths){const b=el('button',path.split('/').pop(),'chip');list.append(b);b.onclick=async()=>{const req=++sourceRequest;[...list.children].forEach(x=>x.classList.toggle('active',x===b));const r=await fetch(path);const code=await r.text();if(req===sourceRequest)$('source').textContent=r.ok?code:'Unable to load source.';};}list.firstChild.click();}
+function files(){const list=$('filelist');list.replaceChildren();const paths=[...new Set([...lessons[chapter][6],'mini-model','prediction-head','tokenizer','bigram','matrix','embedding','attention','transformer'].map(n=>'chapters/'+n+'.mjs')),book+'.txt'];for(const path of paths){const b=el('button',path.split('/').pop(),'chip');list.append(b);b.onclick=async()=>{const req=++sourceRequest;[...list.children].forEach(x=>x.classList.toggle('active',x===b));const r=await fetch(path);const code=await r.text();if(req===sourceRequest)$('source').textContent=r.ok?code:'Unable to load source.';};}list.firstChild.click();}
 function showTab(t){tab=t;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===t));$('lesson').hidden=t!=='lesson';$('lab').hidden=t!=='lab';$('files').hidden=t!=='files';if(t==='files')files();}
 function navigate(i){location.hash='chapter-'+(i+1);}
 function route(){chapter=Math.min(lessons.length-1,Math.max(0,Number(location.hash.match(/^#chapter-([1-8])$/)?.[1]||1)-1));tab='lesson';position=0;setup();$('picker').open=false;window.scrollTo(0,0);}
 lessons.forEach((l,i)=>{const b=el('button');b.append(el('small',String(i+1).padStart(2,'0')),el('span',l[0]));b.onclick=()=>{$('picker').open=false;navigate(i);};$('nav').append(b);});
-$('run').onclick=render;$('next').onclick=()=>navigate((chapter+1)%lessons.length);document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));window.onhashchange=route;route();
+$('run').onclick=render;$('next').onclick=()=>navigate((chapter+1)%lessons.length);document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));window.onhashchange=route;initPath(lessons.map(l=>l[0]),navigate);route();
